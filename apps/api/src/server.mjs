@@ -2,12 +2,9 @@ import {createServer} from 'node:http';
 import {loadConfig} from './config.mjs';
 import {createApp} from './app.mjs';
 import {createMvpApp} from './mvp-app.mjs';
-<<<<<<< HEAD
 import {createAdminSessionApp} from './admin-session-app.mjs';
-=======
 import {createCampaignApp} from './campaign-app.mjs';
 import {CampaignAnalytics,MemoryCampaignRepository,PostgresCampaignRepository} from './services/campaign-analytics.mjs';
->>>>>>> 21d08f3 (Add durable campaign setup, server attribution, events and daily-log foundation (#195/#197/#201))
 import {createSupplementalApp} from './admin-app.mjs';
 import {createPostgresReportApp} from './postgres-report-app.mjs';
 import {createPaymentServiceApp} from './payment-service-app.mjs';
@@ -90,13 +87,9 @@ const rewardPolicy=new RewardPolicy({config,store});
 const supportDelivery=new SupportDelivery({mode:config.supportMode,endpoint:config.supportEndpoint,secret:config.supportSecret});
 const primary=createApp({config,store,jazzcash,otpDelivery,payments,rewardPolicy,campaignAnalytics});
 const mvp=createMvpApp({config,store,payments,supportDelivery});
-<<<<<<< HEAD
 const paymentServiceSettings=loadPaymentServiceSettings({publicOrigin:config.publicOrigin});
 const digispherePreferred=paymentServiceSettings.mode==='external';
-const paymentService=createPaymentServiceApp({config,store,settings:paymentServiceSettings});
-=======
-const paymentService=createPaymentServiceApp({config,store,campaignAnalytics});
->>>>>>> 21d08f3 (Add durable campaign setup, server attribution, events and daily-log foundation (#195/#197/#201))
+const paymentService=createPaymentServiceApp({config,store,settings:paymentServiceSettings,campaignAnalytics});
 const supplemental=createSupplementalApp({config,store});
 const adminSessionApp=createAdminSessionApp({config,store});
 const postgresReports=createPostgresReportApp({config,pool:store.pool});
@@ -142,11 +135,8 @@ async function dispatch(req,res){
   await store.refresh?.();
   durableResponse(res);
   try{
-<<<<<<< HEAD
     if(await adminSessionApp(req,res)!==false)return;
-=======
     if(await campaignApp(req,res)!==false)return;
->>>>>>> 21d08f3 (Add durable campaign setup, server attribution, events and daily-log foundation (#195/#197/#201))
     if(postgresReports&&await postgresReports(req,res)!==false)return;
     if(await supplemental(req,res)!==false)return;
     // Digisphere owns billing + JazzCash merchant callback bridge when PAYMENT_SERVICE_MODE=external

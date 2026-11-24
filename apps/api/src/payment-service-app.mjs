@@ -180,7 +180,6 @@ export function createPaymentServiceApp({config,store,clock=()=>Date.now(),fetch
       if(method==='OPTIONS'&&origin&&config.allowedOrigins.includes(origin)&&billing)return reply(204,null,{'access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'content-type,x-csrf-token,x-request-id','access-control-max-age':'600'});
       if(method==='GET'&&path==='/v1/billing/plans')return reply(200,{enabled:true,mode:'external',checkoutMode:'digisphere',plans:await client.plans()});
       if(method==='POST'&&path==='/v1/billing/wallets/link'){
-<<<<<<< HEAD
         mutation(req,{allowGuest:true});
         const {value}=await readJson(req,16384);
         if(value.consentToAutoPay!==true&&value.consent!==true)throw fail('Automatic billing consent is required.',400,'consent_required');
@@ -198,16 +197,13 @@ export function createPaymentServiceApp({config,store,clock=()=>Date.now(),fetch
           }
           throw error;
         }
+        // Log initiation only. Do not fabricate a provider/order correlation from a user or timestamp.
+        if(campaignAnalytics){
+          const attribution=await campaignAnalytics.checkout(req,{raw:value.attribution||{},userId:user.id}).catch(()=>null);
+          if(result?.requestId)await campaignAnalytics.stage('jazzcash_initiated',{attemptId:String(result.requestId),attribution:attribution||{},userId:user.id}).catch(()=>{});
+        }
         store.audit.write({actor:user.id,action:'payment_service.wallet_link_started',targetType:'user',targetId:user.id,requestId,metadata:{planCode:selectedPlan,requestId:result?.requestId||null,guest:!authContext(req),appReturnUrl:Boolean(appReturnUrl)}});
         return reply(201,{...result,checkoutMode:'digisphere',userId:user.id,appReturnUrl});
-=======
-        const {user}=requireUser(req);mutation(req);const {value}=await readJson(req,16384);
-        const result=await client.linkWallet(user.id,{msisdn:msisdn(value.msisdn),planCode:value.planCode?planCode(value.planCode):undefined,appReturnUrl:settings.appReturnUrl||undefined});
-        // Log initiation only. Do not fabricate a provider/order correlation from a user or timestamp.
-        if(campaignAnalytics){const attribution=await campaignAnalytics.checkout(req,{raw:value.attribution||{},userId:user.id}).catch(()=>null);if(result?.requestId)await campaignAnalytics.stage('jazzcash_initiated',{attemptId:String(result.requestId),attribution:attribution||{},userId:user.id}).catch(()=>{});}
-        store.audit.write({actor:user.id,action:'payment_service.wallet_link_started',targetType:'user',targetId:user.id,requestId,metadata:{planCode:value.planCode||null}});
-        return reply(201,result);
->>>>>>> 21d08f3 (Add durable campaign setup, server attribution, events and daily-log foundation (#195/#197/#201))
       }
       if(method==='GET'&&path==='/v1/billing/wallets'){const {user}=requireUser(req);return reply(200,await client.wallet(user.id));}
       if(method==='POST'&&path==='/v1/billing/wallets/unlink'){
