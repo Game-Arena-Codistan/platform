@@ -191,3 +191,19 @@ test('Vercel preview mocks match contract 1.0.0',()=>{
     assert.equal(game.rolloutPercentage,0);
   }
 });
+
+test('landing return requires verified payment proof for marketing conversion',async()=>{
+  const app=await readFile(new URL('../src/app.js',import.meta.url),'utf8');
+  const landing=await readFile(new URL('../src/landing.js',import.meta.url),'utf8');
+  const analytics=await readFile(new URL('../src/landing-analytics.js',import.meta.url),'utf8');
+  // DIY JazzCash uses server receipt proof; Digisphere uses billing-confirmed Subscribe.
+  assert.match(app,/fetchVerifiedCampaignConversion\(\{orderId,receipt\}\)/);
+  assert.match(app,/fetchBillingStatus\(\)/);
+  assert.match(landing,/fetchBillingStatus\(\)/);
+  assert.doesNotMatch(landing,/Mock checkout must never emit a verified marketing purchase[\s\S]*trackPaymentConversion/);
+  assert.match(analytics,/verified===true/);
+  assert.match(analytics,/logGa4Event\('purchase'/);
+  assert.match(analytics,/items:\[/);
+  assert.match(analytics,/logTikTokEvent\(\s*'Subscribe'/);
+  assert.doesNotMatch(analytics,/logTikTokEvent\('CompletePayment'/);
+});
