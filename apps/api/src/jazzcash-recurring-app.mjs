@@ -380,15 +380,9 @@ export function createJazzCashRecurringApp({config,store,orchestrator,campaignAn
           if(activeSubscriptionSnapshot(userId))throw fail('A subscription is already active.',409,'already_subscribed');
           if(['reserved','uncertain'].includes(store.jazzcashChargeReservations.get(userId)?.status))throw fail('Payment requires reconciliation.',409,'payment_reconciliation_required');
           await completeWalletLink(userId,fields);
-<<<<<<< HEAD
           const planCodeValue=intent?.planCode||'monthly';
-          const sub=await chargeLinkedWallet(userId,planCodeValue,intent?.attribution);
-          const receipt=issueCampaignReceipt(store,sub.id,clock());
-          return redirect(res,303,`${appOrigin}/?payment=succeeded&orderId=${encodeURIComponent(sub.id)}${receipt?`&receipt=${encodeURIComponent(receipt)}`:''}`);
-=======
-          const sub=await chargeLinkedWallet(userId,intent.planCode,intent.attribution,intentId);
+          const sub=await chargeLinkedWallet(userId,planCodeValue,intent?.attribution,intentId);
           return success(sub.id);
->>>>>>> 4e5fe4f (Encrypt direct JazzCash wallet tokens and reserve charges durably before provider calls)
         }catch(error){
           store.audit.write({actor:userId,action:'jazzcash.wallet_link_failed',targetType:'user',targetId:userId,metadata:{code:String(error.code||'unknown').slice(0,80)}});
           const pending=['reserved','uncertain'].includes(store.jazzcashChargeReservations.get(userId)?.status);
