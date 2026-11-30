@@ -66,7 +66,8 @@ export class SubscriptionReportService{
     const events=[];
     for(const item of this.transactions()){
       if(item.kind!=='membership')continue;
-      if(!['paid','refunded'].includes(item.status))continue;
+      // Campaign Subs = verified succeeded only. Refunds stay in summary KPIs, not attribution Subs.
+      if(item.status!=='paid')continue;
       const at=item.paidAt||item.completedAt;
       if(!inRange(at,filters))continue;
       const attr=item.attribution&&typeof item.attribution==='object'?item.attribution:{};
