@@ -250,16 +250,6 @@ async function handleLandingReturn(campaign,landing){
   }
   const linked=digisphere.wallet==='linked'||payment==='succeeded';
   if(!linked)return;
-  trackPaymentConversion({
-    paymentStatus:'succeeded',
-    transactionId:digisphere.orderId,
-    wallet:digisphere.wallet||(payment==='succeeded'?'linked':''),
-    userId:digisphere.userId,
-    trialEndsAt:digisphere.trialEndsAt,
-    requestId:digisphere.requestId,
-    subscriptionStatus:digisphere.subscriptionStatus,
-    checkoutMode:digisphere.wallet?'digisphere':undefined
-  });
   try{
     const msisdn=sessionStorage.getItem('game-arena:landing-msisdn')||'';
     persistCheckoutPending({
@@ -273,14 +263,31 @@ async function handleLandingReturn(campaign,landing){
       trialEndsAt:digisphere.trialEndsAt||null
     });
   }catch{/* ignore */}
+  let verifiedPremium=false;
+  let billing=null;
   try{
-    const billing=await fetchBillingStatus();
-    if(billing?.appEntitlement?.tier)update({entitlement:billing.appEntitlement.tier,selectedPlan:planCodeForPackage(campaign.package)==='yearly'?'yearly':'monthly'});
-    else update({entitlement:'premium',selectedPlan:planCodeForPackage(campaign.package)==='yearly'?'yearly':'monthly'});
-  }catch{
-    update({entitlement:'premium',selectedPlan:planCodeForPackage(campaign.package)==='yearly'?'yearly':'monthly'});
+    billing=await fetchBillingStatus();
+    const tier=String(billing?.appEntitlement?.tier||'').toLowerCase();
+    if(tier==='premium'){
+      verifiedPremium=true;
+      update({entitlement:'premium',selectedPlan:planCodeForPackage(campaign.package)==='yearly'?'yearly':'monthly'});
+    }
+  }catch{/* keep client free until server entitlement is confirmed */}
+  const walletLinked=String(billing?.wallet?.status||'').toLowerCase()==='linked'||digisphere.wallet==='linked';
+  const subOk=['trialing','active','initiated'].includes(String(billing?.status?.subscription_status||digisphere.subscriptionStatus||'').toLowerCase());
+  if(verifiedPremium||(walletLinked&&subOk)){
+    trackPaymentConversion({
+      paymentStatus:'succeeded',
+      transactionId:digisphere.orderId,
+      wallet:digisphere.wallet||(walletLinked?'linked':''),
+      userId:digisphere.userId||billing?.status?.external_user_id||null,
+      trialEndsAt:digisphere.trialEndsAt||billing?.subscriptions?.[0]?.trial_ends_at||null,
+      requestId:digisphere.requestId,
+      subscriptionStatus:digisphere.subscriptionStatus||billing?.status?.subscription_status||null,
+      checkoutMode:digisphere.wallet||billing?.checkoutMode?'digisphere':undefined
+    });
   }
-  if(status)status.textContent='Premium Features Unlocked. Redirecting…';
+  if(status)status.textContent=verifiedPremium?'Premium Features Unlocked. Redirecting…':'Payment received. Confirming Premium access…';
   const next=new URLSearchParams({payment:'succeeded'});
   if(digisphere.orderId)next.set('orderId',digisphere.orderId);
   if(digisphere.wallet)next.set('wallet',digisphere.wallet);
