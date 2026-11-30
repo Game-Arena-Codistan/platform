@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {MemoryStore} from '../src/adapters/memory-store.mjs';
 import {PaymentService} from '../src/services/payments.mjs';
 import {SubscriptionReportService,capabilitiesFor,parseReportFilters,requireCapability} from '../src/services/subscription-reports.mjs';
+import {sanitizeAttribution,withCampaignReportOmission} from '../src/lib/campaign-attribution.mjs';
 
 function fixture(){
   let now=Date.parse('2026-08-01T00:30:00+05:00');
@@ -57,12 +58,27 @@ test('report and export capabilities are separate and server enforced',()=>{
   assert.equal(capabilitiesFor(['support']).includes('reports.read'),true);assert.equal(capabilitiesFor(['support']).includes('reports.export'),false);assert.throws(()=>requireCapability({roles:['support']},'reports.export'),error=>error.code==='admin_capability_forbidden');assert.doesNotThrow(()=>requireCapability({roles:['finance']},'reports.export'));
 });
 
+test('sanitizeAttribution strips client omitFromCampaignReport flags',()=>{
+  const cleaned=sanitizeAttribution({utm:'T',package:'1',parameter:'x',omitFromCampaignReport:true});
+  assert.equal(cleaned.utm,'T');
+  assert.equal(cleaned.omitFromCampaignReport,undefined);
+  const omitted=withCampaignReportOmission(cleaned,true);
+  assert.equal(omitted.omitFromCampaignReport,true);
+  assert.equal(withCampaignReportOmission(omitted,false).omitFromCampaignReport,undefined);
+});
+
 test('campaign attribution aggregates succeeded payments by utm package parameter',async()=>{
   const f=fixture();const user=f.user('03005556666');
   const transaction=await f.payments.checkout({userId:user.id,planId:'monthly',idempotencyKey:'campaign',attribution:{utm:'T',package:'1',parameter:'20percentoff',payment:'jazzcash',landing:'landing2'}});
   f.paidEvent(transaction);
-  const omitted=await f.payments.checkout({userId:user.id,planId:'monthly',idempotencyKey:'omitted',attribution:{utm:'M',package:'1',parameter:'default',omitFromCampaignReport:true}});
-  f.paidEvent(omitted);
+  const spoofOmit=await f.payments.checkout({userId:user.id,planId:'monthly',idempotencyKey:'spoof-omit',attribution:{utm:'M',package:'1',parameter:'default',omitFromCampaignReport:true}});
+  f.paidEvent(spoofOmit);
+  assert.equal(f.store.getTransaction(spoofOmit.id).attribution.omitFromCampaignReport,undefined);
+  const reportWithSpoof=f.reports.campaignAttribution(customFilters());
+  assert.equal(reportWithSpoof.totals.subscriptions,2);
+  const hygieneTarget=f.store.getTransaction(spoofOmit.id);
+  hygieneTarget.attribution=withCampaignReportOmission(hygieneTarget.attribution,true);
+  f.store.saveTransaction(hygieneTarget);
   const report=f.reports.campaignAttribution(customFilters());
   assert.equal(report.totals.subscriptions,1);
   assert.equal(report.totals.amountMinor,99000);
@@ -91,4 +107,17 @@ test('campaign report filters standard UTM, referral, landing and independent to
   assert.equal(filtered.totals.amountMinor,99000);
   assert.equal(filtered.daily[0].byPlatform.M,1);
   assert.equal(f.reports.campaignAttribution({...customFilters(),referral:'unknown'}).totals.subscriptions,0);
+});
+
+test('campaign attribution excludes refunded membership payments from Subs',async()=>{
+  const f=fixture();const user=f.user('03007778888');
+  const transaction=await f.payments.checkout({userId:user.id,planId:'monthly',idempotencyKey:'refund-campaign',attribution:{utm:'T',package:'1',parameter:'default'}});
+  f.paidEvent(transaction);
+  assert.equal(f.reports.campaignAttribution(customFilters()).totals.subscriptions,1);
+  f.advance(1000);
+  f.payments.refund(transaction.id,{providerReference:'refund-campaign',reason:'test'});
+  assert.equal(f.reports.campaignAttribution(customFilters()).totals.subscriptions,0);
+  const summary=f.reports.summary(customFilters());
+  assert.equal(summary.kpis.grossCollectionsPkr,990);
+  assert.equal(summary.kpis.refundsPkr,990);
 });
