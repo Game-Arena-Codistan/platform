@@ -5,7 +5,7 @@ import {ensureCatalogue} from './catalogue-runtime.js';
 import {openAuth,toast} from './ui.js';
 import {bootLandingIfNeeded} from './landing.js';
 import {digisphereReturnFromParams,persistCheckoutPending,trackPaymentConversion} from './landing-analytics.js';
-import {fetchBillingStatus} from './billing-api.js';
+import {fetchBillingStatus,fetchVerifiedCampaignConversion} from './billing-api.js';
 import {renderHome,bindHome} from './views/home.js';
 import {renderFeed,bindFeed} from './views/feed.js';
 import {renderLibrary,bindLibrary} from './views/library.js';
@@ -100,42 +100,59 @@ function promptAuthAfterJazzCashReturn(txn=''){
     openAuth('signup');
   },350);
 }
+let paymentProof=null,paymentProofPromise=null;
 function paymentBanner(){
   const params=paymentSuccessParams();
   const digisphere=digisphereReturnFromParams(params);
   const linked=digisphere.wallet==='linked'||params.get('payment')==='succeeded';
-  if(!linked)return;
-  const txn=digisphere.orderId||params.get('orderId')||params.get('txn')||'';
-  trackPaymentConversion({
-    paymentStatus:'succeeded',
-    transactionId:txn,
-    wallet:digisphere.wallet||(params.get('payment')==='succeeded'?'linked':''),
-    userId:digisphere.userId,
-    trialEndsAt:digisphere.trialEndsAt,
-    requestId:digisphere.requestId,
-    subscriptionStatus:digisphere.subscriptionStatus,
-    checkoutMode:digisphere.wallet?'digisphere':undefined
-  });
-  try{
-    const msisdn=sessionStorage.getItem('game-arena:landing-msisdn')||'';
-    if(!getState().user)persistCheckoutPending({msisdn,planCode:'monthly',at:Date.now(),source:'home-return',requestId:digisphere.requestId||null,userId:digisphere.userId||null,checkoutMode:digisphere.wallet?'digisphere':'diy',trialEndsAt:digisphere.trialEndsAt||null});
-  }catch{/* ignore */}
-  if(getState().user){
+  if(!linked&&!paymentProof)return;
+  const orderId=digisphere.orderId||params.get('orderId')||params.get('txn')||'';
+  const receipt=params.get('receipt')||'';
+  // DIY JazzCash: convert only after server receipt verification.
+  if(!paymentProof&&!paymentProofPromise&&orderId&&receipt&&!digisphere.wallet){
+    const clean=new URL(location.href);clean.searchParams.delete('receipt');history.replaceState(null,'',clean.pathname+clean.search+clean.hash);
+    paymentProofPromise=fetchVerifiedCampaignConversion({orderId,receipt}).then(proof=>{
+      if(proof?.verified!==true||proof.orderId!==orderId)return;
+      paymentProof=proof;trackPaymentConversion(proof);render(true);
+    }).catch(()=>{paymentProofPromise=null;});
+  }
+  // Digisphere wallet=linked: convert after billing confirmation; never spoof premium from the URL.
+  if(digisphere.wallet==='linked'||(!receipt&&params.get('payment')==='succeeded')){
+    try{
+      const msisdn=sessionStorage.getItem('game-arena:landing-msisdn')||'';
+      if(!getState().user)persistCheckoutPending({msisdn,planCode:'monthly',at:Date.now(),source:'home-return',requestId:digisphere.requestId||null,userId:digisphere.userId||null,checkoutMode:digisphere.wallet?'digisphere':'diy',trialEndsAt:digisphere.trialEndsAt||null});
+    }catch{/* ignore */}
     fetchBillingStatus().then(billing=>{
-      if(billing?.appEntitlement?.tier)update({entitlement:billing.appEntitlement.tier});
-      else if(getState().entitlement!=='premium')update({entitlement:'premium'});
-    }).catch(()=>{if(getState().entitlement!=='premium')update({entitlement:'premium'});});
-  }else if(getState().entitlement!=='premium')update({entitlement:'premium'});
+      const tier=String(billing?.appEntitlement?.tier||'').toLowerCase();
+      if(tier==='premium')update({entitlement:'premium'});
+      const walletLinked=String(billing?.wallet?.status||'').toLowerCase()==='linked'||digisphere.wallet==='linked';
+      const subOk=['trialing','active','initiated'].includes(String(billing?.status?.subscription_status||digisphere.subscriptionStatus||'').toLowerCase());
+      if(tier==='premium'||(walletLinked&&subOk)){
+        trackPaymentConversion({
+          paymentStatus:'succeeded',
+          transactionId:orderId,
+          wallet:digisphere.wallet||(walletLinked?'linked':''),
+          userId:digisphere.userId||billing?.status?.external_user_id||null,
+          trialEndsAt:digisphere.trialEndsAt||billing?.subscriptions?.[0]?.trial_ends_at||null,
+          requestId:digisphere.requestId,
+          subscriptionStatus:digisphere.subscriptionStatus||billing?.status?.subscription_status||null,
+          checkoutMode:digisphere.wallet||billing?.checkoutMode?'digisphere':undefined
+        });
+      }
+    }).catch(()=>{/* keep free until billing confirms */});
+  }
   if(!document.querySelector('#payment-success-banner')){
     const banner=document.createElement('div');
     banner.id='payment-success-banner';
     banner.className='notice payment-success-banner';
-    banner.innerHTML=getState().user
-      ?'<b>Premium Features Unlocked.</b> Your JazzCash subscription is active.'
-      :'<b>Premium Features Unlocked.</b> Sign up or sign in with your JazzCash number to attach Game Premium to your profile.';
+    banner.innerHTML=paymentProof||digisphere.wallet==='linked'
+      ?(getState().user
+        ?'<b>Premium Features Unlocked.</b> Your JazzCash subscription is active.'
+        :'<b>Premium Features Unlocked.</b> Sign up or sign in with your JazzCash number to attach Game Premium to your profile.')
+      :'<b>Checking payment confirmation.</b> Sign in to view your subscription status.';
     app.prepend(banner);
   }
-  if(!getState().user)promptAuthAfterJazzCashReturn(txn||digisphere.userId||'digisphere');
+  if(!getState().user)promptAuthAfterJazzCashReturn(paymentProof?.orderId||orderId||digisphere.userId||'digisphere');
 }
 function syncProfileChrome(){
   const state=getState();

@@ -212,10 +212,9 @@ async function startCheckout({landing,campaign,commerce}){
       attribution:attributionForLanding(campaign,{landing,landingPath})
     });
     if(result?.mock){
-      if(result.transactionId)trackPaymentConversion({paymentStatus:'succeeded',transactionId:result.transactionId,checkoutMode:'mock'});
+      // Mock checkout must never emit a verified marketing purchase.
       persistCheckoutPending({msisdn,planCode:commerce.planCode,landing,at:Date.now(),checkoutMode:'mock',requestId:result.requestId||result.transactionId||null});
-      update({entitlement:'premium',selectedPlan:commerce.planCode==='yearly'?'yearly':'monthly'});
-      status.textContent='Premium Features Unlocked. Redirecting…';
+      status.textContent='Mock checkout complete. Sign in to confirm Premium.';
       location.assign('/?payment=succeeded');
       return;
     }
@@ -248,18 +247,19 @@ async function handleLandingReturn(campaign,landing){
     if(status)status.textContent='JazzCash payment was not completed. You can try again.';
     return;
   }
+  // DIY JazzCash receipt path: home verifies the server receipt before conversion.
+  if(payment==='succeeded'&&!digisphere.wallet&&(params.get('receipt')||params.get('orderId')||params.get('txn'))){
+    if(status)status.textContent='Checking payment confirmation…';
+    const next=new URLSearchParams({payment:'succeeded'});
+    const orderId=params.get('orderId')||params.get('txn')||'';
+    const receipt=params.get('receipt')||'';
+    if(orderId)next.set('orderId',orderId);
+    if(receipt)next.set('receipt',receipt);
+    location.replace(`/?${next}`);
+    return;
+  }
   const linked=digisphere.wallet==='linked'||payment==='succeeded';
   if(!linked)return;
-  trackPaymentConversion({
-    paymentStatus:'succeeded',
-    transactionId:digisphere.orderId,
-    wallet:digisphere.wallet||(payment==='succeeded'?'linked':''),
-    userId:digisphere.userId,
-    trialEndsAt:digisphere.trialEndsAt,
-    requestId:digisphere.requestId,
-    subscriptionStatus:digisphere.subscriptionStatus,
-    checkoutMode:digisphere.wallet?'digisphere':undefined
-  });
   try{
     const msisdn=sessionStorage.getItem('game-arena:landing-msisdn')||'';
     persistCheckoutPending({
@@ -273,14 +273,31 @@ async function handleLandingReturn(campaign,landing){
       trialEndsAt:digisphere.trialEndsAt||null
     });
   }catch{/* ignore */}
+  let verifiedPremium=false;
+  let billing=null;
   try{
-    const billing=await fetchBillingStatus();
-    if(billing?.appEntitlement?.tier)update({entitlement:billing.appEntitlement.tier,selectedPlan:planCodeForPackage(campaign.package)==='yearly'?'yearly':'monthly'});
-    else update({entitlement:'premium',selectedPlan:planCodeForPackage(campaign.package)==='yearly'?'yearly':'monthly'});
-  }catch{
-    update({entitlement:'premium',selectedPlan:planCodeForPackage(campaign.package)==='yearly'?'yearly':'monthly'});
+    billing=await fetchBillingStatus();
+    const tier=String(billing?.appEntitlement?.tier||'').toLowerCase();
+    if(tier==='premium'){
+      verifiedPremium=true;
+      update({entitlement:'premium',selectedPlan:planCodeForPackage(campaign.package)==='yearly'?'yearly':'monthly'});
+    }
+  }catch{/* keep client free until server entitlement is confirmed */}
+  const walletLinked=String(billing?.wallet?.status||'').toLowerCase()==='linked'||digisphere.wallet==='linked';
+  const subOk=['trialing','active','initiated'].includes(String(billing?.status?.subscription_status||digisphere.subscriptionStatus||'').toLowerCase());
+  if(verifiedPremium||(walletLinked&&subOk)){
+    trackPaymentConversion({
+      paymentStatus:'succeeded',
+      transactionId:digisphere.orderId,
+      wallet:digisphere.wallet||(walletLinked?'linked':''),
+      userId:digisphere.userId||billing?.status?.external_user_id||null,
+      trialEndsAt:digisphere.trialEndsAt||billing?.subscriptions?.[0]?.trial_ends_at||null,
+      requestId:digisphere.requestId,
+      subscriptionStatus:digisphere.subscriptionStatus||billing?.status?.subscription_status||null,
+      checkoutMode:digisphere.wallet||billing?.checkoutMode?'digisphere':undefined
+    });
   }
-  if(status)status.textContent='Premium Features Unlocked. Redirecting…';
+  if(status)status.textContent=verifiedPremium?'Premium Features Unlocked. Redirecting…':'Payment received. Confirming Premium access…';
   const next=new URLSearchParams({payment:'succeeded'});
   if(digisphere.orderId)next.set('orderId',digisphere.orderId);
   if(digisphere.wallet)next.set('wallet',digisphere.wallet);

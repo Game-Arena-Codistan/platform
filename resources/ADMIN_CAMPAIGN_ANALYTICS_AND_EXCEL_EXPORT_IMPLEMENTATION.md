@@ -61,7 +61,7 @@ Timezone for day buckets: use a fixed business TZ (SkillUp uses **Asia/Karachi**
    - Data source: `detailed.platformByParameter` / `detailed.packageByParameter`
 
 6. **Optional hygiene** (export-capable admins only)  
-   Omit / restore specific payment rows from the campaign grid without deleting billing history (`omitFromCampaignReport: true` on attribution JSON).
+   Omit / restore specific payment rows from the campaign grid without deleting billing history via **admin-only** `POST .../campaign-attribution/hygiene` (`omitFromCampaignReport` must never be accepted from client checkout).
 
 7. **Exports tab** (separate)  
    Audited **backend-generated CSV** for report type `campaign_attribution` (another “full report” path with audit trail + download expiry).

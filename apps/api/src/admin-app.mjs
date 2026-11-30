@@ -3,6 +3,7 @@ import {corsHeaders,readJson,send} from './lib/http.mjs';
 import {requestIp,sha256} from './lib/security.mjs';
 import {authenticateAdmin} from './lib/admin-auth.mjs';
 import {SubscriptionReportService,capabilitiesFor,parseReportFilters,requireCapability} from './services/subscription-reports.mjs';
+import {withCampaignReportOmission} from './lib/campaign-attribution.mjs';
 
 const ANALYTICS=new Set(['route_view','game_impression','game_play_intent','game_start','game_exit','game_complete','upgrade_view','plan_select','checkout_start','checkout_complete','otp_request','otp_complete','account_export','setting_change','web_vital','frontend_error']);
 const SENSITIVE=/(phone|email|otp|token|secret|payment|identifier|session|cnic|address)/i;
@@ -50,7 +51,25 @@ export function createSupplementalApp({config,store}){
       if(method==='GET'&&path==='/v1/admin/reports/reconciliation'){const principal=admin(req,['admin','finance','support','operator']);requireCapability(principal,'reports.read');return reply(200,reports.reconciliation(parseReportFilters(url.searchParams)));}
       if(method==='GET'&&path==='/v1/admin/reports/benefit-costs'){const principal=admin(req,['admin','finance','support','operator']);requireCapability(principal,'reports.read');return reply(200,reports.benefitCosts(parseReportFilters(url.searchParams)));}
       if(method==='GET'&&(path==='/v1/admin/reports/campaign-attribution'||path==='/v1/admin/reports/premium/campaign-attribution')){const principal=admin(req,['admin','finance','support','operator','security']);requireCapability(principal,'reports.read');return reply(200,reports.campaignAttribution(parseReportFilters(url.searchParams)));}
+      if(method==='POST'&&(path==='/v1/admin/reports/campaign-attribution/hygiene'||path==='/v1/admin/reports/premium/campaign-attribution/hygiene')){
+        const principal=admin(req,['admin','finance']);
+        requireCapability(principal,'reports.export');
+        const {value}=await readJson(req);
+        const transactionId=String(value.transactionId||value.paymentId||'').trim();
+        const action=String(value.action||'').trim().toLowerCase();
+        if(!transactionId)throw fail('transactionId is required.',400,'transaction_required');
+        if(!['omit','restore'].includes(action))throw fail('action must be omit or restore.',400,'invalid_hygiene_action');
+        if(!value.reason||!String(value.reason).trim())throw fail('A reason is required.',400,'reason_required');
+        const transaction=store.getTransaction(transactionId);
+        if(!transaction||transaction.kind!=='membership')throw fail('Membership payment not found.',404,'transaction_not_found');
+        transaction.attribution=withCampaignReportOmission(transaction.attribution,action==='omit');
+        store.saveTransaction(transaction);
+        store.audit.write({actor:principal.actor,action:`report.campaign_${action}`,targetType:'transaction',targetId:transaction.id,metadata:{reason:String(value.reason).trim().slice(0,240),omitFromCampaignReport:action==='omit'}});
+        return reply(200,{transactionId:transaction.id,omitFromCampaignReport:action==='omit',attribution:transaction.attribution});
+      }
       if(method==='GET'&&path==='/v1/admin/reports/exports'){const principal=admin(req,['admin','finance']);requireCapability(principal,'reports.export');return reply(200,reports.exportHistory(parseReportFilters(url.searchParams)));}
+      const workbookMatch=path.match(/^\/v1\/admin\/reports\/campaign-xlsx\/(overview|detail|all)$/);
+      if(method==='GET'&&workbookMatch){const principal=admin(req,['admin','finance']);requireCapability(principal,'reports.export');return sendCsv(res,reports.exportCampaignWorkbook(workbookMatch[1],parseReportFilters(url.searchParams),principal),cors);}
       const exportMatch=path.match(/^\/v1\/admin\/reports\/exports\/(summary|payments|subscriptions|recurring-customers|reconciliation|benefit-costs|campaign-attribution|campaign_attribution)$/);
       if(method==='GET'&&exportMatch){const principal=admin(req,['admin','finance']);requireCapability(principal,'reports.export');const filters=parseReportFilters(url.searchParams);assertExportBound(reports,exportMatch[1],filters);return sendCsv(res,reports.export(exportMatch[1],filters,principal),cors);}
       if(method==='GET'&&path==='/v1/admin/games'){admin(req,['admin','operator','support','security']);return reply(200,{games:store.games.map(game=>({...game,state:game.status,versions:[{version:game.version||'external',gameUrl:game.gameUrl,status:game.status}]})),reports:[]});}

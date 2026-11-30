@@ -132,9 +132,39 @@ export function trackPaymentConversion({
   trialEndsAt,
   requestId,
   checkoutMode,
-  subscriptionStatus
+  subscriptionStatus,
+  verified,
+  value,
+  currency,
+  planCode
 }={}){
+  if(!telemetryEnabled())return;
   const ctx=context||readLandingAnalyticsContext();
+
+  // Path A: DIY JazzCash server receipt proof (campaign verified-conversion).
+  // TikTok stays on approved Subscribe — never CompletePayment.
+  if(verified===true){
+    if(!transactionId||!Number.isFinite(value)||value<=0||!/^[A-Z]{3}$/.test(String(currency||'')))return;
+    const orderId=String(transactionId);
+    if(!markToken(orderId))return;
+    const itemId=planCode||ctx?.plan_code||'monthly';
+    const actual={...(ctx||{}),item_id:itemId,plan_code:itemId,value,currency};
+    logGa4Event('purchase',{
+      transaction_id:orderId,
+      value,
+      currency,
+      items:[{item_id:itemId,item_name:itemId==='yearly'?'Game Premium Yearly':'Game Premium Monthly',price:value,quantity:1}],
+      traffic_source:actual.traffic_source,
+      utm_code:actual.utm_code,
+      banner_parameter:actual.banner_parameter,
+      landing:actual.landing
+    });
+    if(ctx?.conversion_event)logGa4Event(ctx.conversion_event,{transaction_id:orderId,value,currency,item_id:itemId,item_name:actual.item_name,landing:actual.landing,checkout_mode:'diy'});
+    logTikTokEvent('Subscribe',commercePayload(actual,{checkout_mode:'diy',txnRefNo:orderId,paymentId:orderId}),{event_id:orderId});
+    return;
+  }
+
+  // Path B: Digisphere wallet=linked / billing-confirmed return (no JazzCash order/cv).
   const pending=readCheckoutPending();
   const linked=String(wallet||'').toLowerCase()==='linked'
     || paymentStatus==='succeeded'
@@ -155,11 +185,9 @@ export function trackPaymentConversion({
     wallet:wallet||null,
     subscription_status:subscriptionStatus||null
   });
-  // Subscribe after DIY granted orderId OR Digisphere wallet=linked (no JazzCash order/cv).
   if(!linked||!orderId)return;
   if(!markToken(orderId))return;
   if(ctx)logGa4Event(ctx.conversion_event,{transaction_id:orderId,value:ctx.value,currency:ctx.currency,item_id:ctx.item_id,item_name:ctx.item_name,landing:ctx.landing,checkout_mode:mode||null});
-  // Client-approved TikTok conversion only: Subscribe (no CompletePayment).
   logTikTokEvent(
     'Subscribe',
     ctx?commercePayload(ctx,{checkout_mode:mode||'diy',txnRefNo:orderId,paymentId:orderId}):{content_type:'product',currency:'PKR',checkout_mode:mode||'diy'},
