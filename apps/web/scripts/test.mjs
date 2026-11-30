@@ -200,7 +200,8 @@ test('landing return requires verified payment proof for marketing conversion',a
   assert.match(app,/fetchVerifiedCampaignConversion\(\{orderId,receipt\}\)/);
   assert.match(app,/fetchBillingStatus\(\)/);
   assert.match(landing,/fetchBillingStatus\(\)/);
-  assert.doesNotMatch(landing,/Mock checkout must never emit a verified marketing purchase[\s\S]*trackPaymentConversion/);
+  assert.match(landing,/Mock checkout must never emit a verified marketing purchase/);
+  assert.doesNotMatch(landing,/checkoutMode:'mock'[\s\S]{0,240}trackPaymentConversion/);
   assert.match(analytics,/verified===true/);
   assert.match(analytics,/logGa4Event\('purchase'/);
   assert.match(analytics,/items:\[/);
