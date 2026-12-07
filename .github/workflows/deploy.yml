@@ -116,11 +116,13 @@ jobs:
           JAZZCASH_PASSWORD: ${{ secrets.JAZZCASH_PASSWORD }}
           JAZZCASH_INTEGRITY_SALT: ${{ secrets.JAZZCASH_INTEGRITY_SALT }}
           STAGING_ADMIN_API_KEY: ${{ secrets.STAGING_ADMIN_API_KEY }}
+          PAYMENT_SERVICE_API_KEY: ${{ secrets.PAYMENT_SERVICE_API_KEY }}
+          PAYMENT_SERVICE_WEBHOOK_SECRET: ${{ secrets.PAYMENT_SERVICE_WEBHOOK_SECRET }}
           APPLY_JAZZCASH_ORCHESTRATOR: ${{ vars.APPLY_JAZZCASH_ORCHESTRATOR || 'true' }}
         run: |
           set -euo pipefail
           ssh -i "$HOME/.ssh/game-arena-staging" -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" \
-            "IMAGE_BASE='$IMAGE_BASE' IMAGE_TAG='$IMAGE_TAG' RELEASE_RUN_ID='$RELEASE_RUN_ID' APPLY_JAZZCASH_ORCHESTRATOR='$APPLY_JAZZCASH_ORCHESTRATOR' JAZZCASH_MERCHANT_ID='$JAZZCASH_MERCHANT_ID' JAZZCASH_PASSWORD='$JAZZCASH_PASSWORD' JAZZCASH_INTEGRITY_SALT='$JAZZCASH_INTEGRITY_SALT' STAGING_ADMIN_API_KEY='$STAGING_ADMIN_API_KEY' bash -s" <<'REMOTE'
+            "IMAGE_BASE='$IMAGE_BASE' IMAGE_TAG='$IMAGE_TAG' RELEASE_RUN_ID='$RELEASE_RUN_ID' APPLY_JAZZCASH_ORCHESTRATOR='$APPLY_JAZZCASH_ORCHESTRATOR' JAZZCASH_MERCHANT_ID='$JAZZCASH_MERCHANT_ID' JAZZCASH_PASSWORD='$JAZZCASH_PASSWORD' JAZZCASH_INTEGRITY_SALT='$JAZZCASH_INTEGRITY_SALT' STAGING_ADMIN_API_KEY='$STAGING_ADMIN_API_KEY' PAYMENT_SERVICE_API_KEY='$PAYMENT_SERVICE_API_KEY' PAYMENT_SERVICE_WEBHOOK_SECRET='$PAYMENT_SERVICE_WEBHOOK_SECRET' bash -s" <<'REMOTE'
           set -euo pipefail
           cd /opt/codistan/platform
 
@@ -171,7 +173,18 @@ jobs:
           upsert_env JAZZCASH_ORCHESTRATOR_BASE_URL 'https://onlinepayments.jazzcash.com.pk'
           upsert_env JAZZCASH_TIMEOUT_MS '8000'
           upsert_env TIKTOK_PIXEL_ID "${TIKTOK_PIXEL_ID:-DBU5QTJC77UCDH70PUBG}"
-          if [ "${APPLY_JAZZCASH_ORCHESTRATOR:-}" = 'true' ] && [ -n "${JAZZCASH_MERCHANT_ID:-}" ] && [ -n "${JAZZCASH_PASSWORD:-}" ] && [ -n "${JAZZCASH_INTEGRITY_SALT:-}" ]; then
+          if [ -n "${PAYMENT_SERVICE_API_KEY:-}" ]; then
+            upsert_env PAYMENT_SERVICE_MODE external
+            upsert_env PREMIUM_PREFERRED_CHECKOUT digisphere
+            upsert_env PAYMENT_SERVICE_URL 'https://payments.codistan.org'
+            upsert_env PAYMENT_SERVICE_API_KEY "$PAYMENT_SERVICE_API_KEY"
+            upsert_env PAYMENT_SERVICE_APP_RETURN_URL 'https://gsmarena-play.com/#/premium'
+            upsert_env PAYMENT_SERVICE_TIMEOUT_MS '20000'
+            if [ -n "${PAYMENT_SERVICE_WEBHOOK_SECRET:-}" ]; then
+              upsert_env PAYMENT_SERVICE_WEBHOOK_SECRET "$PAYMENT_SERVICE_WEBHOOK_SECRET"
+            fi
+            echo 'Applied Digisphere payment-service credentials from protected secrets (values not logged).'
+          elif [ "${APPLY_JAZZCASH_ORCHESTRATOR:-}" = 'true' ] && [ -n "${JAZZCASH_MERCHANT_ID:-}" ] && [ -n "${JAZZCASH_PASSWORD:-}" ] && [ -n "${JAZZCASH_INTEGRITY_SALT:-}" ]; then
             upsert_env JAZZCASH_MODE orchestrator
             upsert_env PAYMENT_SERVICE_MODE disabled
             upsert_env JAZZCASH_MERCHANT_ID "$JAZZCASH_MERCHANT_ID"
@@ -179,7 +192,7 @@ jobs:
             upsert_env JAZZCASH_INTEGRITY_SALT "$JAZZCASH_INTEGRITY_SALT"
             echo 'Applied JazzCash orchestrator staging credentials from protected secrets (values not logged).'
           else
-            echo 'JazzCash orchestrator credentials not fully provided; leaving existing JAZZCASH_MODE untouched.'
+            echo 'Neither Digisphere API key nor JazzCash orchestrator credentials fully provided; leaving billing mode untouched.'
           fi
 
           compose=(docker compose -f infra/docker-compose.staging.yml --env-file infra/.env)
