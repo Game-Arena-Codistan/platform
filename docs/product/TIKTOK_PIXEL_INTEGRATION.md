@@ -60,6 +60,24 @@ Resolution order:
 6. Staging payment success: one `Subscribe` for the order id (no `CompletePayment`).
 7. Repeat success with same order id: no second `Subscribe`.
 
+## Events Manager activation
+
+`Subscribe` stays Inactive until TikTok receives one `Subscribe` beacon for Pixel `DBU5QTJC77UCDH70PUBG`.
+
+Priming URL (replace `TEST…` with the live Test Events code). This does not replace a real paid Subscribe:
+
+```text
+https://gsmarena-play.com/landing1?utm=T&package=1&parameter=gamingconsole&payment=jazzcash&tt_debug=1&tt_test_event_code=TEST…&tt_activate_subscribe=1
+```
+
+Staging:
+
+```text
+https://gsmarena-play.codistan.org/landing1?utm=T&package=1&parameter=gamingconsole&payment=jazzcash&tt_debug=1&tt_test_event_code=TEST…&tt_activate_subscribe=1
+```
+
+Requires `tt_activate_subscribe=1` plus `tt_debug=1` and/or a valid `TEST…` code. The landing then fires one `Subscribe` with `event_id` `activate-subscribe-…`.
+
 ## Notes
 
 - Pixel totals are secondary to JazzCash webhook / billing DB evidence.

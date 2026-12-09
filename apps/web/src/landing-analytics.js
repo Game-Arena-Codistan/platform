@@ -1,5 +1,5 @@
 import {logGa4Event} from './ga4.js';
-import {logTikTokEvent} from './tiktok-pixel.js';
+import {activateTikTokSubscribeForEventsManager,logTikTokEvent} from './tiktok-pixel.js';
 import {commerceForCampaign} from './landing-campaign.js';
 
 const CONTEXT_KEY='lp_context';
@@ -112,7 +112,11 @@ export function trackLandingView(context){
   logGa4Event('landing_view',{...context});
   logGa4Event('view_item',{item_id:context.item_id,item_name:context.item_name,value:context.value,currency:context.currency,landing:context.landing});
   logTikTokEvent('PageView');
-  logTikTokEvent('ViewContent',commercePayload(context));
+  const viewed=commercePayload(context);
+  logTikTokEvent('ViewContent',viewed);
+  // Opt-in: tt_debug=1 + tt_activate_subscribe=1 (+ optional TEST code) primes
+  // Events Manager so Subscribe becomes Active before a JazzCash journey.
+  activateTikTokSubscribeForEventsManager(viewed);
 }
 export function trackAddToCart(context){
   persistLandingAnalyticsContext(context);

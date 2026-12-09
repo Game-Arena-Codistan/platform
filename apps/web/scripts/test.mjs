@@ -173,8 +173,14 @@ test('TikTok Pixel is wired for landing1 campaign analytics',async()=>{
   assert.match(analytics,/event_id:orderId/);
   assert.match(pixel,/ttq\.page\(\)/);
   assert.match(pixel,/__GAME_ARENA_TIKTOK_PAGED/);
+  assert.match(pixel,/activateTikTokSubscribeForEventsManager/);
+  assert.match(pixel,/tt_activate_subscribe/);
+  assert.match(pixel,/test_event_code/);
+  assert.match(analytics,/activateTikTokSubscribeForEventsManager/);
   assert.match(runtime,/TIKTOK_PIXEL_ID/);
   assert.match(runtime,/tiktokPixelId/);
+  assert.match(runtime,/TIKTOK_TEST_EVENT_CODE/);
+  assert.match(runtime,/tiktokPixelDebug/);
 });
 
 test('Vercel preview mocks match contract 1.0.0',()=>{
